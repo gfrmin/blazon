@@ -25,13 +25,13 @@ import { MODEL, anthropicPost } from '../../_lib/anthropic.js';
 import { stripeGet } from '../../_lib/stripe.js';
 import { configured } from '../health.js';
 
-const TIMEOUT_MS = 4000; // per try; two tries stay inside a 10-second monitor
+const TIMEOUT_MS = 4000; // per try; two tries stay under 10 seconds
 const KEEP_OK_SEC = 15 * 60;
 const KEEP_NOT_OK_SEC = 5 * 60; // shorter, so a repair shows sooner
 const KV_KEY = 'health:deep';
 
 // A refusal, a silence and a broken reply are all just "not ok". The second try
-// is there so that one lost packet does not raise an alarm.
+// is there so that one lost packet does not count as a failure.
 const tryOnce = (ask) => ask(AbortSignal.timeout(TIMEOUT_MS)).catch(() => false);
 const works = async (ask) => (await tryOnce(ask)) || tryOnce(ask);
 

@@ -123,7 +123,7 @@ personas are different progressive-disclosure *views* over this one AST.
   answers 200. `/api/health/deep` asks the providers: Stripe for the price on sale, and
   Anthropic to count the tokens of one word (both free). It answers 200 when both work and
   503 when one does not, with only `true` or `false` for each part. The answer is kept for
-  15 minutes (5 when something is wrong), so point a monitor at it as often as you like. It
+  15 minutes (5 when something is wrong), so it can be asked as often as you like. It
   cannot see a used-up Anthropic credit or spend limit for sure: a free call may go on
   answering when a paid one is refused.
 - **Analytics**: `src/analytics.js` instruments the full funnel (31 events,
