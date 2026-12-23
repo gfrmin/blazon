@@ -7,8 +7,8 @@
 // source of truth the renderer and validator use — and enum-locked in the tool
 // schema so Claude can only return keys the app knows how to render/blazon.
 //
-// Setup: set ANTHROPIC_API_KEY on the Pages project, e.g.
-//   npx wrangler pages secret put ANTHROPIC_API_KEY --project-name=blazon
+// Setup: set ANTHROPIC_API_KEY on the Worker, e.g.
+//   npx wrangler secret put ANTHROPIC_API_KEY
 // Until then this returns 503 and the client falls back to canned presets.
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -22,6 +22,7 @@ import catalog from '../../src/charges/catalog.js';
 import { json } from '../_lib/http.js';
 import { verifyTurnstile } from '../_lib/turnstile.js';
 import { checkRates } from '../_lib/ratelimit.js';
+import { MODEL, anthropicPost } from '../_lib/anthropic.js';
 
 const TINCTURES_ENUM = [...TINCTURE_ORDER, ...FURS, 'proper'];
 const ATTITUDE_KEYS = Object.keys(ATTITUDES);
@@ -300,22 +301,17 @@ export async function onRequestPost(context) {
 
   let upstream;
   try {
-    upstream = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      // Bound the upstream call so a hung Anthropic connection can't pin the
-      // Function until the platform kills it (AbortSignal.timeout → the catch
-      // below returns the same opaque 502 as any other fetch failure).
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 2048,
-        system: SYSTEM,
-        tools: [DESIGN_TOOL],
-        tool_choice: { type: 'tool', name: 'render_arms' },
-        messages: [{ role: 'user', content: description }],
-      }),
-    });
+    // Bound the upstream call so a hung Anthropic connection can't pin the
+    // Function until the platform kills it (AbortSignal.timeout → the catch
+    // below returns the same opaque 502 as any other fetch failure).
+    upstream = await anthropicPost(key, '/messages', {
+      model: MODEL,
+      max_tokens: 2048,
+      system: SYSTEM,
+      tools: [DESIGN_TOOL],
+      tool_choice: { type: 'tool', name: 'render_arms' },
+      messages: [{ role: 'user', content: description }],
+    }, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS));
   } catch {
     // Minor (final whole-branch review): never echo the caught error back to
     // the client — a generic opaque code only, same posture as

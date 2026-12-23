@@ -43,11 +43,13 @@ export async function stripePost(secretKey, path, entries) {
  * GET from the Stripe API (session retrieve, etc.).
  * @param {string} secretKey
  * @param {string} path
+ * @param {AbortSignal} [signal]  the caller's time limit
  * @returns {Promise<{ok: boolean, status: number, data: object|null}>}
  */
-export async function stripeGet(secretKey, path) {
+export async function stripeGet(secretKey, path, signal) {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { authorization: authHeader(secretKey) },
+    signal,
   });
   const data = await res.json().catch(() => null);
   return { ok: res.ok, status: res.status, data };
