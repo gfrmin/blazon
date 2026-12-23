@@ -101,3 +101,10 @@ export async function onRequestGet(context) {
   const { generate, checkout } = await work;
   return json({ generate, checkout }, generate && checkout ? 200 : 503, { 'Cache-Control': 'no-store' });
 }
+
+// `curl -I` and some uptime tools ask with HEAD. Without this they would get the
+// home page and its 200, whatever the state.
+export async function onRequestHead(context) {
+  const { status, headers } = await onRequestGet(context);
+  return new Response(null, { status, headers });
+}

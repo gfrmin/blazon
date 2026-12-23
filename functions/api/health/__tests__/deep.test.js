@@ -11,7 +11,7 @@ test.afterEach(() => {
 // The handler keeps its last answer in module memory, as a Worker isolate does.
 // Importing it under a new query string gives a fresh isolate.
 let isolates = 0;
-const isolate = async () => (await import(`../deep.js?isolate=${isolates++}`)).onRequestGet;
+const isolate = async (method = 'onRequestGet') => (await import(`../deep.js?isolate=${isolates++}`))[method];
 
 const ENV = {
   ANTHROPIC_API_KEY: 'sk-secret-anthropic',
@@ -49,6 +49,8 @@ function providers({ stripe = PRICE, anthropic = TOKENS } = {}) {
       : u.startsWith('https://api.anthropic.com/') ? 'anthropic' : null;
     if (!who) throw new Error(`unexpected fetch() call in test: ${u}`);
     calls.push({ who, url: u, init });
+    // Thrown inside the handler this reads as "not ok", so the tests that expect 200 go red.
+    assert.ok(init.signal instanceof AbortSignal, `${who} is asked with a time limit`);
     return (who === 'stripe' ? stripe : anthropic)(u, init);
   };
   return calls;
@@ -76,6 +78,16 @@ test('asks Stripe for the price on sale, and Anthropic only to count tokens (whi
   assert.equal(stripe[0].init.method, undefined, 'a read, never a write');
   assert.deepEqual(anthropic.map((c) => c.url), ['https://api.anthropic.com/v1/messages/count_tokens']);
   assert.equal(anthropic[0].init.headers['x-api-key'], ENV.ANTHROPIC_API_KEY);
+});
+
+test('HEAD tells the same status as GET, and never the home page', async () => {
+  providers();
+  const good = await (await isolate('onRequestHead'))({ env: { ...ENV, RATE: fakeKV() } });
+  assert.equal(good.status, 200);
+  assert.equal(await good.text(), '');
+  providers({ stripe: REFUSED });
+  const bad = await (await isolate('onRequestHead'))({ env: { ...ENV, RATE: fakeKV() } });
+  assert.equal(bad.status, 503);
 });
 
 test('Stripe refuses → 503, checkout false, generate still true', async () => {
