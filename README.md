@@ -89,23 +89,24 @@ personas are different progressive-disclosure *views* over this one AST.
 ## Production notes
 
 - **Gifter generation** is now wired to a real **Claude API** call (spec §6.1):
-  the Cloudflare Pages Function `functions/api/generate.js` takes the free-text
+  the server function `functions/api/generate.js` takes the free-text
   description and returns a validated Coat (claude-sonnet-4-6, server-side key).
   `Studio.jsx` `generate()` POSTs `/api/generate` and **falls back to the canned
   `PRESETS`** when the API isn't configured/reachable (offline, local dev, no key).
   The tool schema is enum-locked to the model's own vocabulary, so Claude can only
-  return keys the app can render/blazon. **Setup:** set the key on the Pages project —
-  `npx wrangler pages secret put ANTHROPIC_API_KEY --project-name=blazon` (until then
+  return keys the app can render/blazon. **Setup:** set the key on the Worker —
+  `npx wrangler secret put ANTHROPIC_API_KEY` (until then
   the function returns 503 and the preset fallback runs). Local function dev:
-  `npx wrangler pages dev dist` (after `npm run build`).
+  `npx wrangler dev` (after `npm run build`).
 - **Abuse protection** on `/api/generate` (it costs real money per call): the endpoint is
   gated by **Cloudflare Turnstile** + a **KV rate-limit** (per-IP burst/day + a global daily
   ceiling), via `functions/_lib/{turnstile,ratelimit}.js`. It **fails safe** — with no
   `TURNSTILE_SECRET_KEY` set it returns 403 and the client falls back to presets (Claude is
   never called unprotected). Setup: create a Turnstile widget →
-  `npx wrangler pages secret put TURNSTILE_SECRET_KEY --project-name=blazon` and set the
+  `npx wrangler secret put TURNSTILE_SECRET_KEY` and set the
   public site key as the repo **variable** `VITE_TURNSTILE_SITE_KEY`; create the rate-limit
-  KV (`npx wrangler kv namespace create RATE`) and uncomment its binding in `wrangler.toml`.
+  KV (`npx wrangler kv namespace create RATE`) and put its id in `wrangler.jsonc`
+  (the live site's is there already).
   Accounts / payments / per-user quotas are deferred until the paid products are ready.
 - Tincture-rule validation (`computeWarn`) is a deterministic rules engine and stays
   client-side (cheaper/faster than an AI call); it re-checks whatever Claude returns.
@@ -117,7 +118,14 @@ personas are different progressive-disclosure *views* over this one AST.
   an HMAC unlock token bound to the design hash (`functions/_lib/unlock.js`).
   Needs `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `UNLOCK_SIGNING_SECRET` as Worker
   secrets (`wrangler secret put`) — `/api/health` reports which of generate/turnstile/checkout are
-  live, and the UI hides the paid button until it is.
+  set, and the UI hides the paid button until checkout is.
+- **Is it working?** `/api/health` says only that the settings are present, and always
+  answers 200. `/api/health/deep` asks the providers: Stripe for the price on sale, and
+  Anthropic to count the tokens of one word (both free). It answers 200 when both work and
+  503 when one does not, with only `true` or `false` for each part. The answer is kept for
+  15 minutes (5 when something is wrong), so it can be asked as often as you like. It
+  cannot see a used-up Anthropic credit or spend limit for sure: a free call may go on
+  answering when a paid one is refused.
 - **Analytics**: `src/analytics.js` instruments the full funnel (31 events,
   hardened property allowlist). It no-ops unless the build-time repo variable
   `VITE_POSTHOG_KEY` is set — and it *was* unset from launch until 2026-09-06,
@@ -141,17 +149,20 @@ personas are different progressive-disclosure *views* over this one AST.
 
 ## Deploy
 
-Hosted on **Cloudflare Pages** (same model as `kaomoji-app`). Vite builds to `dist/`,
-which is what `wrangler.toml` points at (`pages_build_output_dir = "dist"`).
+Hosted on **Cloudflare Workers**, as the `blazon` Worker set up in `wrangler.jsonc`.
+`npm run build` makes the site in `dist/` with Vite and compiles `functions/` into
+`.worker-build/`; `wrangler deploy` publishes both.
 
 ```bash
-npm run deploy      # npm run build && npx wrangler pages deploy dist --project-name=blazon
+npm run deploy      # npm run build && npx wrangler deploy
 ```
 
-CI: `.github/workflows/deploy.yml` builds and deploys on every push to `master`
-(and via manual `workflow_dispatch`). It needs two repo secrets:
-`CLOUDFLARE_API_TOKEN` (Pages-scoped) and `CLOUDFLARE_ACCOUNT_ID`. The Cloudflare
-Pages project must be named `blazon`.
+CI: `.github/workflows/deploy.yml` calls the shared recipe in
+[gfrmin/site-kit](https://github.com/gfrmin/site-kit) on every push to `master` (and via
+manual `workflow_dispatch`): build, tests, `wrangler deploy`, then a look at
+`/api/health`. A pull request runs the build and the tests only. It needs two repo
+secrets, `CLOUDFLARE_API_TOKEN` (allowed to deploy Workers) and `CLOUDFLARE_ACCOUNT_ID`,
+and the repo variables `VITE_POSTHOG_KEY` and `VITE_TURNSTILE_SITE_KEY`.
 
 ## Reference
 

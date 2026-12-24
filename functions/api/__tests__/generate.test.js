@@ -31,10 +31,11 @@ function fakeRequest(body, ip = '198.51.100.1') {
 
 /** Stub fetch: Turnstile siteverify always succeeds; Anthropic returns a fixed tool_use input. */
 function stubFetch(toolInput) {
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (u.includes('turnstile')) return { ok: true, json: async () => ({ success: true, hostname: 'blazon.fyi' }) };
     if (u.includes('anthropic')) {
+      assert.ok(init.signal instanceof AbortSignal, 'the paid call has a time limit');
       return { ok: true, json: async () => ({ content: [{ type: 'tool_use', name: 'render_arms', input: toolInput }] }) };
     }
     throw new Error(`unexpected fetch() call in test: ${u}`);
